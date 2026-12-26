@@ -4,6 +4,7 @@ from pathlib import Path
 from google import genai
 from google.genai import errors, types
 
+from analisis import MUESTRA
 from verificador import comparar, fue_escrito, usa_sus_valores, verificar
 
 INSTRUCCIONES = Path(__file__).with_name("instrucciones.txt").read_text(encoding="utf-8") + """
@@ -18,7 +19,9 @@ FORMATO Y HERRAMIENTA DE ESTA PÁGINA
   - du: comparar_paso con la derivada de u y lo que escribió; v: verificar_resultado con dv como integrando y v como resultado (si solo falta la constante, está bien).
 - Si el estudiante escribe un resultado, no digas que es correcto sin una respuesta "correcto" de la función en este mismo turno.
 - Nunca le pases a una función un valor corregido por vos. Si un paso da incorrecto, decí qué parte revisar sin dar el valor correcto. No avances al paso siguiente.
-- Confiá en lo que devuelva la función. No la menciones ni copies sus datos. Si no pudo leer o comprobar la expresión, reescribila una vez; si sigue fallando, revisá vos y avisá que conviene derivar para confirmar.
+- Confiá en lo que devuelva la función. No la menciones ni copies sus datos. Si no pudo leer o comprobar la expresión, reescribila una vez; si sigue fallando, revisá vos y avisá que no pudiste comprobarlo del todo.
+- Si la función trae "ubicacion_del_error", es confiable: usala para decir qué tipo de error es y dónde mirar, con tus palabras y sin dar la corrección.
+- Ante un error está prohibido mandar a derivar: no escribas "derivá", "si derivás tu resultado" ni "¿qué obtenés al derivar?". En su lugar, preguntá por la regla, la propiedad, el signo o el paso donde está el error. Ejemplo con función interna: "Usaste la regla de la potencia como si adentro hubiera solo x. ¿Qué podés hacer con ese cuadrado antes de integrar?". Ejemplo con coeficiente: "Falta tener en cuenta el número que acompaña a la x. ¿Cómo es la integral de sen(ax)?"
 """
 
 REGLA_FOTO = """
@@ -92,7 +95,11 @@ def responder(cliente, modelo, razonamiento, historial):
         thinking_config=types.ThinkingConfig(thinking_level=razonamiento, include_thoughts=False),
         max_output_tokens=4000,
     )
-    for _ in range(4):
+    # Si muestra un resultado, la primera vuelta tiene que ser una comprobación: no puede opinar sin ella.
+    hubo_integral = any("∫" in (p.text or "") or "\\int" in (p.text or "") for c in historial for p in c.parts)
+    obligar = bool(escrito) and not con_foto and hubo_integral and MUESTRA.search(escrito) and "x" in escrito.lower()
+    for vuelta in range(4):
+        config.tool_config = types.ToolConfig(function_calling_config=types.FunctionCallingConfig(mode="ANY")) if obligar and vuelta == 0 else None
         partes = []
         for trozo in cliente.models.generate_content_stream(model=modelo, contents=historial, config=config):
             contenido = trozo.candidates[0].content if trozo.candidates else None

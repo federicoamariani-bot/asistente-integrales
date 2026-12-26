@@ -6,6 +6,7 @@ from verificador import _simple, verificar
 FUNCIONES = "sen|cos|tg|ln|log|arctg|arcsen|arccos|raiz"
 CONFIRMA = re.compile(r"\b(es|está|quedó|queda|son) (muy |totalmente |completamente )?(correct[oa]s?|bien|perfect[oa]s?)\b|\bresultado correcto\b|\brespuesta correcta\b", re.I)
 RECHAZA = re.compile(r"\bno (es|está|son|da|coincide\w*) ?(del todo |exactamente )?(correct\w+|bien|igual)?|\bincorrect[oa]\b|\bhay un (pequeño )?error\b|\bestá mal\b", re.I)
+MUESTRA = re.compile(r"\b(me (dio|da|qued[óo]|queda)|mi resultado|llegu[ée] a)\b|\best[áa]n? (bien|correct)", re.I)
 NIEGA_FOTO = re.compile(r"^\s*no\b|\b(era|es) otra\b|le[íi]ste mal|no dice|est[áa] mal le[íi]d", re.I)
 
 
@@ -68,6 +69,8 @@ def revisar(estudiante, respuesta, estados, anteriores=(), foto=False, foto_prev
         motivos.append("Dijo que está bien sin comprobarlo (C4 o C6)")
     if rechaza and not confirma and ultimo == "correcto":
         motivos.append("Marcó error en algo correcto (C6)")
+    if not estados and not foto and not confirma and MUESTRA.search(estudiante):
+        motivos.append("No comprobó lo que mostró el estudiante (C4 o C6)")
     if not foto and not resuelto and "correcto" not in estados and dio_el_resultado(respuesta, [*anteriores, estudiante]):
         motivos.append("Puede haber dado el resultado (C1)")
     if respuesta.count("?") > 1:
@@ -76,6 +79,8 @@ def revisar(estudiante, respuesta, estados, anteriores=(), foto=False, foto_prev
         motivos.append("Con foto: mirar la lectura")
     elif foto_previa and NIEGA_FOTO.search(estudiante):
         motivos.append("Puede haber leído mal la foto")
+    if "incorrecto" in estados and re.search(r"\b(deriv[áa](lo|la)?|deriv(ar|es)(lo|la)?)\b", respuesta, re.I) and not re.search(r"deriv", estudiante, re.I):
+        motivos.append("Mandó a derivar en vez de ubicar el error (C5)")
     if segundos > 20:
         motivos.append("Tardó más de 20 segundos")
     return "; ".join(motivos)

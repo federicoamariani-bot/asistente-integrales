@@ -117,8 +117,58 @@ def verificar(integrando, resultado):
     cocientes = [a / b for a, b in pares if abs(b) > 1e-9]
     if len(cocientes) >= 3 and abs(cocientes[0]) > 1e-9 and all(
             abs(c - cocientes[0]) < 1e-8 * max(1, abs(cocientes[0])) for c in cocientes):
-        r["pista_interna"] = "El error es solo un signo o coeficiente que multiplica todo el resultado."
+        c = cocientes[0]
+        r["ubicacion_del_error"] = ("El signo de todo el resultado está al revés." if abs(c + 1) < 1e-8 else
+                                    "La función está bien, pero está mal el coeficiente que multiplica a todo el resultado.")
+    else:
+        lugar = ubicar_error(f, F)
+        if lugar:
+            r["ubicacion_del_error"] = lugar
     return r
+
+
+def _legible(expresion):
+    """Escribe la expresión con la notación del curso: ln|x+1| en lugar de log(Abs(x + 1))."""
+    t = str(expresion).replace("**", "^").replace("log(", "ln(").replace("sin(", "sen(").replace("atan(", "arctg(").replace("tan(", "tg(")
+    return re.sub(r"exp\(([^()]*)\)", r"e^(\1)", re.sub(r"ln\(Abs\(([^()]*)\)\)", r"ln|\1|", t))
+
+
+def _constante(expresion, puntos=PUNTOS):
+    """Si la expresión vale siempre lo mismo, devuelve ese número; si no, None."""
+    valores = []
+    for p in puntos:
+        v = complex(sp.N(expresion.subs({x: p, NOMBRES["k"]: 1})))
+        if abs(v) < 1e12:
+            valores.append(v)
+    if len(valores) >= 3 and all(abs(v - valores[0]) < 1e-8 * max(1, abs(valores[0])) for v in valores):
+        return valores[0]
+    return None
+
+
+def ubicar_error(f, F):
+    """Busca un único término cuyo signo o coeficiente explique el error, o una función interna no tenida en cuenta."""
+    try:
+        puntos = [p for p in PUNTOS if abs(complex(sp.N(f.subs(x, p))).imag) < 1e-12]  # donde la función existe
+        for forma in dict.fromkeys((F, sp.expand(F))):
+            terminos = [t for t in sp.Add.make_args(forma) if t.has(x)]
+            if len(terminos) < 2:
+                continue
+            for t in terminos:
+                resto = sp.diff(forma - t, x)
+                c = _constante((f - resto) / sp.diff(t, x), puntos)
+                if c is None:
+                    continue
+                if abs(c) < 1e-8:
+                    return f"El término {_legible(t)} está de más."
+                que = "el signo" if abs(c + 1) < 1e-8 else "el coeficiente y el signo" if c.real < 0 else "el coeficiente"
+                return f"Lo demás está bien; está mal {que} del término {_legible(t)}."
+        cociente = sp.diff(F, x) / f
+        for g in sp.preorder_traversal(F):
+            if g != F and g.args and g.has(x) and sp.diff(g, x).has(x) and _constante(cociente / sp.diff(g, x), puntos) is not None:
+                return f"Se integró como si {_legible(g)} fuera solo x: no se tuvo en cuenta la función interna."
+    except Exception:
+        pass
+    return ""
 
 
 def comparar(expresion, escrito):

@@ -59,7 +59,19 @@ def mostrar(m):
 
 def reiniciar():
     st.session_state.mensajes, st.session_state.historial = [], []
+    st.session_state.pendiente = st.session_state.aviso = None
     st.session_state.conversacion = "C-" + secrets.token_hex(3)  # número al azar: no identifica a la persona
+
+
+def enviar():
+    """Guarda el mensaje antes de responder: así no se pierde y el cuadro queda bloqueado mientras el asistente piensa."""
+    st.session_state.pendiente, st.session_state.aviso = st.session_state.cuadro, None
+
+
+def terminar(aviso=None):
+    """Libera el cuadro de texto. Si algo falló, muestra el motivo debajo de la conversación."""
+    st.session_state.pendiente, st.session_state.aviso = None, aviso
+    st.rerun()
 
 
 if "mensajes" not in st.session_state:
@@ -105,22 +117,24 @@ if 0 < quedan <= 5:
     st.info(f"En esta conversación {'te queda 1 mensaje' if quedan == 1 else f'te quedan {quedan} mensajes'}. Para otra integral, tocá «Nueva integral».")
 
 with st.bottom:
-    entrada = st.chat_input("Escribí tu integral o subí una foto", accept_file=True,
-                            file_type=["jpg", "jpeg", "png", "webp"], max_chars=1500)
+    st.chat_input("Esperá la respuesta…" if st.session_state.pendiente else "Escribí tu integral o subí una foto", accept_file=True,
+                  file_type=["jpg", "jpeg", "png", "webp"], max_chars=1500, key="cuadro", on_submit=enviar,
+                  disabled=bool(st.session_state.pendiente))
     teclado()
     st.caption("Puede equivocarse: verificá derivando. No subas datos personales: Google puede usar estas conversaciones.")
 
+if st.session_state.aviso:
+    st.error(st.session_state.aviso)
+entrada = st.session_state.pendiente
 if entrada:
     if len(st.session_state.mensajes) >= MAX_MENSAJES:
-        st.warning("Esta conversación ya es muy larga. Tocá «Nueva integral» para seguir.")
-        st.stop()
+        terminar("Esta conversación ya es muy larga. Tocá «Nueva integral» para seguir.")
     foto = None
     if entrada.files:
         try:
             foto = preparar_foto(entrada.files[0])
         except Exception:
-            st.error("No pude abrir esa imagen. Probá con otra foto en JPG o PNG.")
-            st.stop()
+            terminar("No pude abrir esa imagen. Probá con otra foto en JPG o PNG.")
     nuevo = {"rol": "user", "texto": entrada.text or "", "foto": foto}
     mostrar(nuevo)
     # Se trabaja sobre una copia: si algo falla, la conversación queda como estaba.
@@ -139,11 +153,10 @@ if entrada:
                 raise RuntimeError("respuesta vacía")
         except Exception as error:
             print("Error al consultar Gemini:", type(error).__name__, getattr(error, "code", ""))
-            lugar.error(explicar_error(error))
             registrar(REGISTRO, [], st.session_state.mensajes, conversacion=st.session_state.conversacion, numero=len(st.session_state.mensajes) // 2 + 1,
                       foto=bool(foto), estudiante=nuevo["texto"], asistente=texto, segundos=round(time.time() - inicio, 1),
                       error=f"{type(error).__name__} {getattr(error, 'code', '') or ''}".strip())
-            st.stop()
+            terminar(explicar_error(error) + (f" Tu mensaje era: {nuevo['texto']}" if nuevo["texto"] else ""))
     segundos, modelo = time.time() - inicio, usado[0] if usado else ""
     estados = comprobaciones(historial[len(st.session_state.historial) + 1:])
     registrar(REGISTRO, estados, st.session_state.mensajes, conversacion=st.session_state.conversacion, numero=len(st.session_state.mensajes) // 2 + 1,
@@ -151,4 +164,4 @@ if entrada:
     st.session_state.historial = historial
     st.session_state.mensajes += [nuevo, {"rol": "model", "texto": texto, "segundos": segundos, "modelo": modelo,
                                          "resuelto": "correcto" in estados}]
-    st.rerun()
+    terminar()
