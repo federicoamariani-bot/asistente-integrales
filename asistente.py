@@ -5,7 +5,7 @@ from google import genai
 from google.genai import errors, types
 
 from analisis import MUESTRA
-from verificador import comparar, fue_escrito, usa_sus_valores, verificar
+from verificador import comparar, con_signo_integral, fue_escrito, usa_sus_valores, verificar
 
 INSTRUCCIONES = Path(__file__).with_name("instrucciones.txt").read_text(encoding="utf-8") + """
 
@@ -17,7 +17,8 @@ FORMATO Y HERRAMIENTA DE ESTA PÁGINA
   - factorización: comparar_paso con el denominador original y el factorizado;
   - valores de A, B, C: comparar_paso con la fracción original y la suma de fracciones armada con SUS números. Si A = 3 y B = -2, se escribe 3/(x-2) + (-2)/(x+1);
   - du: comparar_paso con la derivada de u y lo que escribió; v: verificar_resultado con dv como integrando y v como resultado (si solo falta la constante, está bien).
-- Si el estudiante escribe un resultado, no digas que es correcto sin una respuesta "correcto" de la función en este mismo turno.
+  - fórmula de partes o de sustitución ya reemplazada, con una integral que queda: verificar_resultado con la integral que está resolviendo y el paso completo, incluida la parte "∫ ... dx".
+- Si el estudiante escribe un resultado, no digas que es correcto sin una respuesta "correcto" o "paso_correcto" de la función en este mismo turno.
 - Nunca le pases a una función un valor corregido por vos. Si un paso da incorrecto, decí qué parte revisar sin dar el valor correcto. No avances al paso siguiente.
 - Confiá en lo que devuelva la función. No la menciones ni copies sus datos. Si no pudo leer o comprobar la expresión, reescribila una vez; si sigue fallando, revisá vos y avisá que no pudiste comprobarlo del todo.
 - Si la función trae "ubicacion_del_error", es confiable: usala para decir qué tipo de error es y dónde mirar, con tus palabras y sin dar la corrección.
@@ -37,7 +38,7 @@ HERRAMIENTA = types.Tool(function_declarations=[types.FunctionDeclaration(
         "type": "object",
         "properties": {
             "integrando": {"type": "string", "description": "Solo la función a integrar, sin el signo integral ni dx. Ejemplo: x^2*cos(x)"},
-            "resultado": {"type": "string", "description": "El resultado tal como lo escribió el estudiante, sin corregirlo. Ejemplo: -cos(3*x)+k"},
+            "resultado": {"type": "string", "description": "El resultado tal como lo escribió el estudiante, sin corregirlo. Ejemplo: -cos(3*x)+k. Si queda una integral sin resolver, incluila con el signo ∫ y dx: x*sen(x) - ∫ sen(x) dx"},
         },
         "required": ["integrando", "resultado"],
     },
@@ -63,6 +64,11 @@ def ejecutar(nombre, datos, mensaje=None):
         a, b, funcion = datos.get("original", ""), datos.get("escrito_por_estudiante", ""), comparar
     else:
         return {"estado": "función desconocida"}
+    b = con_signo_integral(str(b))
+    if funcion is comparar and "∫" in b:  # un paso con una integral pendiente se comprueba derivando
+        if "∫" in con_signo_integral(str(a)):
+            return {"estado": "no_se_pudo_leer", "detalle": "Usá verificar_resultado, con la integral original y el paso completo del estudiante."}
+        funcion = verificar
     if mensaje is not None and not fue_escrito(str(b), mensaje) and not (
             nombre == "comparar_paso" and usa_sus_valores(str(b), mensaje)):
         return {"estado": "no_coincide_con_lo_escrito", "detalle": "Eso no es lo que escribió el estudiante. "

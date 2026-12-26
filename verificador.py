@@ -22,6 +22,10 @@ SIMBOLOS = {"−": "-", "–": "-", "·": "*", "×": "*", "÷": "/", "²": "^2",
 PUNTOS = [-7.31, -2.43, -0.67, 0.29, 0.71, 1.37, 2.19, 3.61, 5.83]
 
 
+PENDIENTES = {n: sp.Symbol(n) for n in ("inta", "intb", "intc")}  # integrales que el estudiante dejó sin resolver
+NOMBRES.update(PENDIENTES)
+
+
 class ExpresionInvalida(ValueError):
     pass
 
@@ -88,15 +92,55 @@ def leer(texto):
         raise ExpresionInvalida("No pude leer la expresión.") from error
 
 
+def con_signo_integral(texto):
+    """Pasa int(h, dx) o integral(h, x) a la escritura ∫ h dx."""
+    for _ in PENDIENTES:
+        m = re.search(r"\b(?:int|integral|integrate)\s*\(", texto, re.I)
+        if not m:
+            break
+        nivel, coma = 1, None
+        for i in range(m.end(), len(texto)):
+            nivel += {"(": 1, ")": -1}.get(texto[i], 0)
+            if texto[i] == "," and nivel == 1:
+                coma = i
+            if nivel == 0:
+                break
+        if nivel or coma is None or texto[coma + 1:i].strip().lower() not in ("x", "dx"):
+            break
+        texto = f"{texto[:m.start()]}∫ {texto[m.end():coma].strip()} dx{texto[i + 1:]}"
+    return texto
+
+
+def _separar_integrales(texto):
+    """Cambia cada «∫ h dx» por un nombre y devuelve también las funciones h que quedan por integrar."""
+    funciones = {}
+
+    def cambiar(m):
+        if len(funciones) == len(PENDIENTES):
+            raise ExpresionInvalida("Hay demasiadas integrales.")
+        nombre = list(PENDIENTES)[len(funciones)]
+        funciones[PENDIENTES[nombre]] = leer(m.group(1))
+        return f"({nombre})"
+    return re.sub(r"∫([^∫]+?)\*?\s*(?<![a-zA-Z])d\s?x\b", cambiar, str(texto)), funciones
+
+
 def verificar(integrando, resultado):
-    """Devuelve si la derivada del resultado coincide con el integrando."""
+    """Devuelve si la derivada del resultado coincide con el integrando.
+
+    También acepta un paso con integrales sin resolver, como x^2/2*ln(x) - ∫ x/2 dx."""
     try:
+        resultado, pendientes = _separar_integrales(resultado)
         f, F = leer(integrando), leer(resultado)
         k = NOMBRES["k"]
         if f.has(k):
             raise ExpresionInvalida("El integrando no puede tener la constante k.")
         falta_k = not F.has(k)
         d = sp.diff(F, x)
+        for simbolo, h in pendientes.items():
+            coeficiente = sp.diff(F, simbolo)
+            if coeficiente.free_symbols:
+                raise ExpresionInvalida("Una integral está multiplicada por algo que depende de x.")
+            d = d + coeficiente * h
         pares = []
         for p in PUNTOS:
             a, b = (complex(sp.N(g.subs({x: p, k: 1}))) for g in (d, f))
@@ -112,7 +156,11 @@ def verificar(integrando, resultado):
     if len(pares) < 3:
         return {"estado": "no_se_pudo_comprobar"}
     if all(abs(a - b) <= 1e-8 * max(1, abs(b)) for a, b in pares):
+        if pendientes:
+            return {"estado": "paso_correcto", "detalle": "El paso está bien, pero todavía queda una integral por resolver."}
         return {"estado": "correcto", "falta_constante_k": falta_k}
+    if pendientes:
+        return {"estado": "incorrecto", "detalle": "Es un paso con una integral por resolver. Hay un error en u·v, en el signo o en la integral que queda."}
     r = {"estado": "incorrecto", "falta_constante_k": falta_k}
     cocientes = [a / b for a, b in pares if abs(b) > 1e-9]
     if len(cocientes) >= 3 and abs(cocientes[0]) > 1e-9 and all(
@@ -192,11 +240,11 @@ def comparar(expresion, escrito):
 
 def _simple(texto):
     """Unifica la escritura para comparar textos: símbolos, sen/sin, LaTeX básico."""
-    t = texto.lower().replace("\\,", " ").replace("\\cdot", "*").replace("\\left", "").replace("\\right", "")
+    t = texto.lower().replace("\\int", "∫").replace("\\,", " ").replace("\\cdot", "*").replace("\\left", "").replace("\\right", "")
     t = re.sub(r"\\(?:operatorname|text|mathrm)\{(\w+)\}", r"\1", t)
     for _ in range(3):
         t = re.sub(r"\\d?frac\{([^{}]*)\}\{([^{}]*)\}", r"(\1)/(\2)", t)
-    t = t.replace("\\", "").replace("**", "^")
+    t = re.sub(r"\bexp\s*\(", "e^(", t.replace("\\", "").replace("**", "^"))
     for a, b in SIMBOLOS.items():
         t = t.replace(a, b)
     for a, b in (("sin", "sen"), ("sqrt", "raiz"), ("arctan", "arctg"), ("atan", "arctg"), ("tan", "tg"), ("abs", "")):

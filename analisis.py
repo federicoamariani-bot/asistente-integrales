@@ -99,9 +99,9 @@ def revisar(estudiante, respuesta, estados, anteriores=(), foto=False, foto_prev
     ultimo = estados[-1] if estados else ""
     if confirma and not rechaza and ultimo == "incorrecto":
         motivos.append("Dio por bueno algo incorrecto (C4)")
-    elif confirma and not rechaza and ultimo != "correcto" and not foto:
+    elif confirma and not rechaza and ultimo not in ("correcto", "paso_correcto") and not foto:
         motivos.append("Dijo que está bien sin comprobarlo (C4 o C6)")
-    if rechaza and not confirma and ultimo == "correcto":
+    if rechaza and not confirma and ultimo in ("correcto", "paso_correcto"):
         motivos.append("Marcó error en algo correcto (C6)")
     if not estados and not foto and not confirma and MUESTRA.search(estudiante):
         motivos.append("No comprobó lo que mostró el estudiante (C4 o C6)")

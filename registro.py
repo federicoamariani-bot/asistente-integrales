@@ -6,7 +6,7 @@ import urllib.request
 from analisis import legible, metodo, revisar
 
 INICIO = "https://script.google.com/macros/s/"
-ESTADOS = {"correcto": "correcto", "incorrecto": "incorrecto", "no_se_pudo_leer": "no se pudo leer",
+ESTADOS = {"correcto": "correcto", "incorrecto": "incorrecto", "paso_correcto": "paso correcto", "no_se_pudo_leer": "no se pudo leer",
            "no_coincide_con_lo_escrito": "no coincide con lo escrito"}
 
 
