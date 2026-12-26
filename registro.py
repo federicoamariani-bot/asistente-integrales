@@ -3,7 +3,7 @@ import json
 import threading
 import urllib.request
 
-from analisis import legible, revisar
+from analisis import legible, metodo, revisar
 
 INICIO = "https://script.google.com/macros/s/"
 ESTADOS = {"correcto": "correcto", "incorrecto": "incorrecto", "no_se_pudo_leer": "no se pudo leer",
@@ -25,6 +25,7 @@ def preparar(fila, estados, mensajes):
         previo = mensajes[-2] if len(mensajes) > 1 else {}
         fila["revisar"] = revisar(fila["estudiante"], fila["asistente"], estados, [m["texto"] for m in mensajes], fila["foto"],
                                   bool(previo.get("foto")), any(m.get("resuelto") for m in mensajes), fila["segundos"], fila.get("error", ""))
+        fila["metodo"] = metodo([m["texto"] for m in mensajes] + [fila["estudiante"], fila["asistente"]])
         fila["asistente"] = legible(fila["asistente"])
     except Exception as error:
         print("Registro: no se pudo analizar,", type(error).__name__)

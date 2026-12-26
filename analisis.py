@@ -1,7 +1,9 @@
 """Marca respuestas del asistente que conviene mirar. Solo orienta: la evaluación la hace una persona."""
 import re
 
-from verificador import _simple, verificar
+import sympy as sp
+
+from verificador import _simple, leer, verificar, x
 
 FUNCIONES = "sen|cos|tg|ln|log|arctg|arcsen|arccos|raiz"
 CONFIRMA = re.compile(r"\b(es|está|quedó|queda|son) (muy |totalmente |completamente )?(correct[oa]s?|bien|perfect[oa]s?)\b|\bresultado correcto\b|\brespuesta correcta\b", re.I)
@@ -38,6 +40,38 @@ def integrando(textos):
         m = re.search(r"∫(.+?)\bd\s?x\b", _plano(t))
         if m and "∫" not in m.group(1):
             return m.group(1).strip(" *")
+    return ""
+
+
+def _de_tabla(t):
+    """Indica si un término sale directo de la tabla de integrales, salvo una constante."""
+    _, g = t.as_independent(x, as_Add=False)
+    if g == 1 or g == x or (g.is_Pow and g.base == x and not g.exp.has(x)) or (g.is_Pow and g.exp == x and not g.base.has(x)):
+        return True
+    return any(g == h for h in (sp.exp(x), sp.sin(x), sp.cos(x), sp.sec(x)**2, 1 / sp.cos(x)**2, 1 / (1 + x**2), 1 / sp.sqrt(1 - x**2)))
+
+
+def metodo(textos):
+    """Sugiere el método de la primera integral de la conversación. Es orientativo: el docente puede corregirlo."""
+    try:
+        f = leer(integrando(textos))
+        if all(_de_tabla(t) for t in sp.Add.make_args(sp.expand(f))):
+            return "Inmediata"
+        u = sp.Symbol("u")
+        producto = len([t for t in sp.Mul.make_args(f) if t.has(x)]) > 1
+        for g in sp.preorder_traversal(f):  # ¿la derivada de una parte aparece como factor?
+            if producto and g.has(x) and not sp.diff(g, x).has(x):
+                continue  # en un producto, cambiar 2x por u no resuelve nada: e^(2x)·sen(4x) va por partes
+            if g.args and g.has(x) and not sp.cancel(sp.together(f / sp.diff(g, x))).subs(g, u).has(x):
+                return "Sustitución"
+        if f.is_rational_function(x):
+            return "Fracciones simples"
+        if not f.replace(lambda e: isinstance(e, sp.Function), lambda e: sp.Integer(2)).has(x) and not f.has(sp.log, sp.exp, sp.atan, sp.asin, sp.acos):
+            return "Sustitución"  # solo funciones trigonométricas: primero se transforman con identidades
+        if f.is_Mul or f.has(sp.log, sp.atan, sp.asin, sp.acos):
+            return "Partes"
+    except Exception:
+        pass
     return ""
 
 
