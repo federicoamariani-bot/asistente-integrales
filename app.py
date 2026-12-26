@@ -11,7 +11,7 @@ from formulas import en_grande, mensaje_asistente, mensaje_estudiante
 from teclado import teclado
 
 TITULO = "Asistente de integrales – AM I"
-MAX_MENSAJES = 40
+MAX_MENSAJES = 80  # entre los dos: 40 del estudiante y 40 del asistente
 
 st.set_page_config(page_title=TITULO, page_icon="∫")
 
@@ -94,6 +94,9 @@ if not st.session_state.mensajes:
         st.caption("Para escribir: x^2 es $x^2$, e^(3x) es $e^{3x}$, raiz(x) es $\\sqrt{x}$, (x+1)/2 es $\\frac{x+1}{2}$.")
 for m in st.session_state.mensajes:
     mostrar(m)
+quedan = (MAX_MENSAJES - len(st.session_state.mensajes)) // 2
+if 0 < quedan <= 5:
+    st.info(f"En esta conversación {'te queda 1 mensaje' if quedan == 1 else f'te quedan {quedan} mensajes'}. Para otra integral, tocá «Nueva integral».")
 
 with st.bottom:
     entrada = st.chat_input("Escribí tu integral o subí una foto", accept_file=True,
