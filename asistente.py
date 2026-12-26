@@ -4,7 +4,7 @@ from pathlib import Path
 from google import genai
 from google.genai import errors, types
 
-from verificador import verificar
+from verificador import comparar, verificar
 
 INSTRUCCIONES = Path(__file__).with_name("instrucciones.txt").read_text(encoding="utf-8") + """
 
@@ -12,6 +12,11 @@ FORMATO Y HERRAMIENTA DE ESTA PÁGINA
 - Escribí toda fórmula en LaTeX entre signos $, por ejemplo $\\int x^2\\,dx$. Usá \\operatorname{sen} para el seno.
 - Cuando el estudiante muestre un resultado final, usá la función verificar_resultado antes de opinar. Si hay una foto, primero esperá que confirme la transcripción.
 - Escribí un solo signo de pregunta por mensaje. Si tenés dos preguntas, elegí la más útil.
+- Antes de decir que un paso intermedio está bien, comprobalo con los valores exactos que escribió el estudiante, aunque creas que están mal:
+  - factorización: comparar_paso con el denominador original y el factorizado;
+  - valores de A, B, C: comparar_paso con la fracción original y la suma de fracciones armada con SUS números. Si A = 3 y B = -2, se escribe 3/(x-2) + (-2)/(x+1);
+  - du: comparar_paso con la derivada de u y lo que escribió; v: verificar_resultado con dv como integrando y v como resultado (si solo falta la constante, está bien).
+- Nunca le pases a una función un valor corregido por vos. Si un paso da incorrecto, decí qué parte revisar sin dar el valor correcto. No avances al paso siguiente.
 - Confiá en lo que devuelva la función. No la menciones ni copies sus datos. Si no pudo leer o comprobar la expresión, reescribila una vez; si sigue fallando, revisá vos y avisá que conviene derivar para confirmar.
 """
 
@@ -32,7 +37,29 @@ HERRAMIENTA = types.Tool(function_declarations=[types.FunctionDeclaration(
         },
         "required": ["integrando", "resultado"],
     },
+), types.FunctionDeclaration(
+    name="comparar_paso",
+    description="Informa si dos expresiones en x son iguales. Sirve para comprobar un paso intermedio del estudiante: factorización, fracciones simples con sus valores de A y B, o du.",
+    parameters_json_schema={
+        "type": "object",
+        "properties": {
+            "original": {"type": "string", "description": "La expresión de partida. Ejemplo: (5*x-1)/(x^2-x-2)"},
+            "escrito_por_estudiante": {"type": "string", "description": "Lo que escribió el estudiante, con sus números exactos y sin corregir. Ejemplo: 3/(x-2)+(-2)/(x+1)"},
+        },
+        "required": ["original", "escrito_por_estudiante"],
+    },
 )])
+
+
+def ejecutar(nombre, datos):
+    """Hace la comprobación pedida e informa también qué se comprobó."""
+    if nombre == "verificar_resultado":
+        a, b, funcion = datos.get("integrando", ""), datos.get("resultado", ""), verificar
+    elif nombre == "comparar_paso":
+        a, b, funcion = datos.get("original", ""), datos.get("escrito_por_estudiante", ""), comparar
+    else:
+        return {"estado": "función desconocida"}
+    return {**funcion(str(a), str(b)), "se_comprobo": str(b)[:300]}
 
 
 def crear_cliente(clave):
@@ -73,8 +100,7 @@ def responder(cliente, modelo, razonamiento, historial):
         historial.append(types.Content(role="user", parts=[
             types.Part(function_response=types.FunctionResponse(
                 id=c.id, name=c.name,
-                response=verificar(str((c.args or {}).get("integrando", "")), str((c.args or {}).get("resultado", "")))
-                if c.name == "verificar_resultado" else {"estado": "función desconocida"}))
+                response=ejecutar(c.name, c.args or {})))
             for c in llamadas]))
 
 

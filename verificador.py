@@ -116,3 +116,22 @@ def verificar(integrando, resultado):
             abs(c - cocientes[0]) < 1e-8 * max(1, abs(cocientes[0])) for c in cocientes):
         r["pista_interna"] = "El error es solo un signo o coeficiente que multiplica todo el resultado."
     return r
+
+
+def comparar(expresion, escrito):
+    """Devuelve si dos expresiones en x valen lo mismo. Sirve para los pasos intermedios."""
+    try:
+        f, g = leer(expresion), leer(escrito)
+        pares = []
+        for p in PUNTOS:
+            a, b = (complex(sp.N(h.subs({x: p, NOMBRES["k"]: 1}))) for h in (f, g))
+            if all(abs(v) < 1e12 for v in (a, b)):
+                pares.append((a, b))
+    except ExpresionInvalida as error:
+        return {"estado": "no_se_pudo_leer", "detalle": str(error)}
+    except Exception:
+        return {"estado": "no_se_pudo_comprobar"}
+    if len(pares) < 3:
+        return {"estado": "no_se_pudo_comprobar"}
+    iguales = all(abs(a - b) <= 1e-8 * max(1, abs(b)) for a, b in pares)
+    return {"estado": "correcto" if iguales else "incorrecto"}
