@@ -4,7 +4,7 @@ from pathlib import Path
 from google import genai
 from google.genai import errors, types
 
-from verificador import comparar, verificar
+from verificador import comparar, fue_escrito, usa_sus_valores, verificar
 
 INSTRUCCIONES = Path(__file__).with_name("instrucciones.txt").read_text(encoding="utf-8") + """
 
@@ -16,6 +16,7 @@ FORMATO Y HERRAMIENTA DE ESTA PÁGINA
   - factorización: comparar_paso con el denominador original y el factorizado;
   - valores de A, B, C: comparar_paso con la fracción original y la suma de fracciones armada con SUS números. Si A = 3 y B = -2, se escribe 3/(x-2) + (-2)/(x+1);
   - du: comparar_paso con la derivada de u y lo que escribió; v: verificar_resultado con dv como integrando y v como resultado (si solo falta la constante, está bien).
+- Si el estudiante escribe un resultado, no digas que es correcto sin una respuesta "correcto" de la función en este mismo turno.
 - Nunca le pases a una función un valor corregido por vos. Si un paso da incorrecto, decí qué parte revisar sin dar el valor correcto. No avances al paso siguiente.
 - Confiá en lo que devuelva la función. No la menciones ni copies sus datos. Si no pudo leer o comprobar la expresión, reescribila una vez; si sigue fallando, revisá vos y avisá que conviene derivar para confirmar.
 """
@@ -51,14 +52,19 @@ HERRAMIENTA = types.Tool(function_declarations=[types.FunctionDeclaration(
 )])
 
 
-def ejecutar(nombre, datos):
-    """Hace la comprobación pedida e informa también qué se comprobó."""
+def ejecutar(nombre, datos, mensaje=None):
+    """Hace la comprobación. Si se indica el mensaje, exige que lo comprobado sea lo que escribió el estudiante."""
     if nombre == "verificar_resultado":
         a, b, funcion = datos.get("integrando", ""), datos.get("resultado", ""), verificar
     elif nombre == "comparar_paso":
         a, b, funcion = datos.get("original", ""), datos.get("escrito_por_estudiante", ""), comparar
     else:
         return {"estado": "función desconocida"}
+    if mensaje is not None and not fue_escrito(str(b), mensaje) and not (
+            nombre == "comparar_paso" and usa_sus_valores(str(b), mensaje)):
+        return {"estado": "no_coincide_con_lo_escrito", "detalle": "Eso no es lo que escribió el estudiante. "
+                "Copiá su expresión del último mensaje con los mismos signos y números, aunque esté mal. Si no hay una fórmula completa, "
+                "no digas que está bien: pedile que la escriba entera."}
     return {**funcion(str(a), str(b)), "se_comprobo": str(b)[:300]}
 
 
@@ -77,6 +83,9 @@ def mensaje_usuario(texto, foto=None):
 def responder(cliente, modelo, razonamiento, historial):
     """Entrega el texto de a poco y agrega al historial lo que respondió el modelo."""
     con_foto = any(p.inline_data for p in historial[-1].parts)
+    escrito = " ".join(p.text or "" for p in historial[-1].parts)
+    if any(p.inline_data for c in historial[-3:-1] for p in c.parts):
+        escrito = None  # está confirmando una foto: la fórmula no figura en su mensaje
     config = types.GenerateContentConfig(
         system_instruction=INSTRUCCIONES + (REGLA_FOTO if con_foto else ""),
         tools=None if con_foto else [HERRAMIENTA],  # sin verificador hasta que confirme la foto
@@ -100,7 +109,7 @@ def responder(cliente, modelo, razonamiento, historial):
         historial.append(types.Content(role="user", parts=[
             types.Part(function_response=types.FunctionResponse(
                 id=c.id, name=c.name,
-                response=ejecutar(c.name, c.args or {})))
+                response=ejecutar(c.name, c.args or {}, escrito)))
             for c in llamadas]))
 
 

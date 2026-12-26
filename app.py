@@ -118,7 +118,7 @@ if entrada:
             cliente = crear_cliente(clave)
             modelos = [m for m in (ajuste("MODELO", "gemini-3.5-flash-lite"), ajuste("MODELO_RESPALDO", "gemini-3.1-flash-lite")) if m]
             usado = []
-            for trozo in responder_con_respaldo(cliente, modelos, ajuste("RAZONAMIENTO", "low"), historial, usado):
+            for trozo in responder_con_respaldo(cliente, modelos, ajuste("RAZONAMIENTO", "medium"), historial, usado):
                 texto += trozo
                 lugar.markdown(texto)
             if not texto.strip():

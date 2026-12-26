@@ -135,3 +135,56 @@ def comparar(expresion, escrito):
         return {"estado": "no_se_pudo_comprobar"}
     iguales = all(abs(a - b) <= 1e-8 * max(1, abs(b)) for a, b in pares)
     return {"estado": "correcto" if iguales else "incorrecto"}
+
+
+def _simple(texto):
+    """Unifica la escritura para comparar textos: símbolos, sen/sin, LaTeX básico."""
+    t = texto.lower().replace("\\,", " ").replace("\\cdot", "*").replace("\\left", "").replace("\\right", "")
+    t = re.sub(r"\\(?:operatorname|text|mathrm)\{(\w+)\}", r"\1", t)
+    for _ in range(3):
+        t = re.sub(r"\\d?frac\{([^{}]*)\}\{([^{}]*)\}", r"(\1)/(\2)", t)
+    t = t.replace("\\", "").replace("**", "^")
+    for a, b in SIMBOLOS.items():
+        t = t.replace(a, b)
+    for a, b in (("sin", "sen"), ("sqrt", "raiz"), ("arctan", "arctg"), ("atan", "arctg"), ("tan", "tg"), ("abs", "")):
+        t = t.replace(a, b)
+    return t
+
+
+def fue_escrito(expresion, mensaje):
+    """Indica si la expresión figura en el mensaje del estudiante, sin cambios de signos ni de números."""
+    quitar = r"[\s*()|$]"
+    e = re.sub(quitar, "", _simple(expresion))
+    e = re.sub(r"\+[kc]$", "", e)
+    if not e:
+        return False
+    medio = quitar + "*"
+    patron = medio.join(re.escape(c) for c in e)
+    m = _simple(mensaje)
+    for h in re.finditer(patron, m):
+        previo = re.sub(quitar, "", m[:h.start()])[-1:]
+        pegado = m[h.start() - 1:h.start()]
+        resto = re.sub(r"^" + medio, "", m[h.end():])
+        constante = re.match(r"\+" + medio + r"[kc]\b", resto)
+        if previo in tuple("+-/^") or (pegado and pegado.isalnum()) or (resto[:1] in tuple("+-/^") and not constante):
+            continue
+        if m[h.end():h.end() + 1].isalnum():
+            continue
+        return True
+    return False
+
+
+def usa_sus_valores(expresion, mensaje):
+    """Para fracciones simples: los valores de A, B, C del mensaje tienen que estar en la expresión."""
+    valores = [sp.Rational(v.replace(" ", "")) for v in re.findall(
+        r"\b[A-D]\s*(?:=|es|me da|da)\s*(-?\s*\d+(?:\s*/\s*\d+)?)", mensaje.replace("−", "-"))]
+    if not valores:
+        return False
+    try:
+        coeficientes = []
+        for termino in sp.Add.make_args(leer(expresion)):
+            n, d = sp.fraction(sp.together(termino))
+            coeficientes += [c / sp.Poly(d, x).LC() for c in sp.Poly(n, x).all_coeffs()]
+    except Exception:
+        return False
+    return all(v in coeficientes for v in valores)
