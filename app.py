@@ -7,6 +7,7 @@ import streamlit as st
 from PIL import Image, ImageOps
 
 from asistente import crear_cliente, mensaje_usuario, responder_con_respaldo
+from formulas import en_grande, mensaje_asistente, mensaje_estudiante
 
 TITULO = "Asistente de integrales – AM I"
 MAX_MENSAJES = 40
@@ -48,7 +49,7 @@ def mostrar(m):
         if m.get("foto"):
             st.image(m["foto"], width=320)
         if m["texto"]:
-            (st.text if m["rol"] == "user" else st.markdown)(m["texto"])
+            st.markdown(en_grande((mensaje_estudiante if m["rol"] == "user" else mensaje_asistente)(m["texto"])))
         if m.get("segundos") and ajuste("MOSTRAR_TIEMPO", False):
             st.caption(f"{m['segundos']:.1f} segundos · {m['modelo']}")
 
@@ -89,6 +90,7 @@ if not clave:
 if not st.session_state.mensajes:
     with st.chat_message("assistant"):
         st.markdown("¡Hola! Escribí tu integral o subí una foto y la pensamos juntos. ¿Con cuál querés empezar?")
+        st.caption("Para escribir: x^2 es $x^2$, e^(3x) es $e^{3x}$, raiz(x) es $\\sqrt{x}$, (x+1)/2 es $\\frac{x+1}{2}$.")
 for m in st.session_state.mensajes:
     mostrar(m)
 
@@ -120,7 +122,7 @@ if entrada:
             usado = []
             for trozo in responder_con_respaldo(cliente, modelos, ajuste("RAZONAMIENTO", "medium"), historial, usado):
                 texto += trozo
-                lugar.markdown(texto)
+                lugar.markdown(en_grande(mensaje_asistente(texto, terminado=False)) or "…")
             if not texto.strip():
                 raise RuntimeError("respuesta vacía")
         except Exception as error:

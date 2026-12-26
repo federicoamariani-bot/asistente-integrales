@@ -9,7 +9,7 @@ from verificador import comparar, fue_escrito, usa_sus_valores, verificar
 INSTRUCCIONES = Path(__file__).with_name("instrucciones.txt").read_text(encoding="utf-8") + """
 
 FORMATO Y HERRAMIENTA DE ESTA PÁGINA
-- Escribí toda fórmula en LaTeX entre signos $, por ejemplo $\\int x^2\\,dx$. Usá \\operatorname{sen} para el seno.
+- Escribí toda fórmula en LaTeX entre signos $, por ejemplo $\\int x^2\\,dx$. Usá \\operatorname{sen} para el seno. También las cortas: $u$, $dv$, $x^2$, $2I$. Nunca escribas x^2, e^(2x), sqrt() ni * fuera de los signos $.
 - Cuando el estudiante muestre un resultado final, usá la función verificar_resultado antes de opinar. Si hay una foto, primero esperá que confirme la transcripción.
 - Escribí un solo signo de pregunta por mensaje. Si tenés dos preguntas, elegí la más útil.
 - Antes de decir que un paso intermedio está bien, comprobalo con los valores exactos que escribió el estudiante, aunque creas que están mal:
