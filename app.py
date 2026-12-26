@@ -8,6 +8,7 @@ from PIL import Image, ImageOps
 
 from asistente import crear_cliente, mensaje_usuario, responder_con_respaldo
 from formulas import en_grande, mensaje_asistente, mensaje_estudiante
+from teclado import teclado
 
 TITULO = "Asistente de integrales – AM I"
 MAX_MENSAJES = 40
@@ -94,9 +95,11 @@ if not st.session_state.mensajes:
 for m in st.session_state.mensajes:
     mostrar(m)
 
-entrada = st.chat_input("Escribí tu integral o subí una foto", accept_file=True,
-                        file_type=["jpg", "jpeg", "png", "webp"], max_chars=1500)
-st.caption("Puede equivocarse: verificá derivando. No subas datos personales: Google puede usar estas conversaciones.")
+with st.bottom:
+    entrada = st.chat_input("Escribí tu integral o subí una foto", accept_file=True,
+                            file_type=["jpg", "jpeg", "png", "webp"], max_chars=1500)
+    teclado()
+    st.caption("Puede equivocarse: verificá derivando. No subas datos personales: Google puede usar estas conversaciones.")
 
 if entrada:
     if len(st.session_state.mensajes) >= MAX_MENSAJES:
