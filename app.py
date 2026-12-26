@@ -1,6 +1,7 @@
 """Página del asistente didáctico de integrales (Streamlit)."""
 import hmac
 import io
+import secrets
 import time
 
 import streamlit as st
@@ -8,6 +9,7 @@ from PIL import Image, ImageOps
 
 from asistente import crear_cliente, mensaje_usuario, responder_con_respaldo
 from formulas import en_grande, mensaje_asistente, mensaje_estudiante
+from registro import activo, comprobaciones, registrar
 from teclado import teclado
 
 TITULO = "Asistente de integrales – AM I"
@@ -57,6 +59,7 @@ def mostrar(m):
 
 def reiniciar():
     st.session_state.mensajes, st.session_state.historial = [], []
+    st.session_state.conversacion = "C-" + secrets.token_hex(3)  # número al azar: no identifica a la persona
 
 
 if "mensajes" not in st.session_state:
@@ -65,6 +68,9 @@ if "mensajes" not in st.session_state:
 izquierda, derecha = st.columns([4, 1.4], vertical_alignment="center")
 izquierda.subheader(TITULO)
 izquierda.caption("Te guío para resolver, sin darte la respuesta.")
+REGISTRO = str(ajuste("REGISTRO_URL")).strip()
+if activo(REGISTRO) and not st.session_state.mensajes:
+    st.caption("📝 Lo que se escribe acá se guarda, sin tu nombre ni tus fotos, para evaluar y mejorar el asistente. Si no estás de acuerdo, no lo uses.")
 
 contrasena = str(ajuste("CONTRASENA"))
 if len(contrasena) < 8:  # publicada, no funciona sin una contraseña de acceso
@@ -134,8 +140,15 @@ if entrada:
         except Exception as error:
             print("Error al consultar Gemini:", type(error).__name__, getattr(error, "code", ""))
             lugar.error(explicar_error(error))
+            registrar(REGISTRO, [], st.session_state.mensajes, conversacion=st.session_state.conversacion, numero=len(st.session_state.mensajes) // 2 + 1,
+                      foto=bool(foto), estudiante=nuevo["texto"], asistente=texto, segundos=round(time.time() - inicio, 1),
+                      error=f"{type(error).__name__} {getattr(error, 'code', '') or ''}".strip())
             st.stop()
+    segundos, modelo = time.time() - inicio, usado[0] if usado else ""
+    estados = comprobaciones(historial[len(st.session_state.historial) + 1:])
+    registrar(REGISTRO, estados, st.session_state.mensajes, conversacion=st.session_state.conversacion, numero=len(st.session_state.mensajes) // 2 + 1,
+              foto=bool(foto), estudiante=nuevo["texto"], asistente=texto, segundos=round(segundos, 1), modelo=modelo)
     st.session_state.historial = historial
-    st.session_state.mensajes += [nuevo, {"rol": "model", "texto": texto, "segundos": time.time() - inicio,
-                                         "modelo": usado[0] if usado else ""}]
+    st.session_state.mensajes += [nuevo, {"rol": "model", "texto": texto, "segundos": segundos, "modelo": modelo,
+                                         "resuelto": "correcto" in estados}]
     st.rerun()

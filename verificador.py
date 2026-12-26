@@ -102,6 +102,9 @@ def verificar(integrando, resultado):
             a, b = (complex(sp.N(g.subs({x: p, k: 1}))) for g in (d, f))
             if all(abs(v) < 1e12 for v in (a, b)):  # descarta infinitos y NaN
                 pares.append((a, b))
+        # Se compara donde la función existe en los reales: con ln(x), ln|x| también es correcto.
+        reales = [(a, b) for a, b in pares if abs(b.imag) < 1e-12]
+        pares = reales if len(reales) >= 3 else pares
     except ExpresionInvalida as error:
         return {"estado": "no_se_pudo_leer", "detalle": str(error)}
     except Exception:
