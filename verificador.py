@@ -1,0 +1,118 @@
+"""Comprueba una integral derivando el resultado, sin usar inteligencia artificial.
+
+Las expresiones se leen con una lista cerrada de operaciones permitidas:
+nunca se ejecuta como código lo que escribe el estudiante o el modelo.
+"""
+import ast
+import re
+
+import sympy as sp
+
+x = sp.Symbol("x", real=True)
+NOMBRES = {"x": x, "e": sp.E, "pi": sp.pi, "k": sp.Symbol("k"), "c": sp.Symbol("k")}
+FUNCIONES = {
+    "sen": sp.sin, "sin": sp.sin, "cos": sp.cos, "tg": sp.tan, "tan": sp.tan,
+    "sec": sp.sec, "cosec": sp.csc, "csc": sp.csc, "cotg": sp.cot, "cot": sp.cot,
+    "ln": sp.log, "log": sp.log, "exp": sp.exp, "raiz": sp.sqrt, "sqrt": sp.sqrt,
+    "arctg": sp.atan, "arctan": sp.atan, "atan": sp.atan, "arcsen": sp.asin,
+    "arcsin": sp.asin, "asin": sp.asin, "arccos": sp.acos, "acos": sp.acos, "abs": sp.Abs,
+}
+SIMBOLOS = {"−": "-", "–": "-", "·": "*", "×": "*", "÷": "/", "²": "^2", "³": "^3",
+            "√": "raiz", "π": "pi", "[": "(", "]": ")", "{": "(", "}": ")"}
+PUNTOS = [-7.31, -2.43, -0.67, 0.29, 0.71, 1.37, 2.19, 3.61, 5.83]
+
+
+class ExpresionInvalida(ValueError):
+    pass
+
+
+def _normalizar(texto):
+    if not texto or len(texto) > 300:
+        raise ExpresionInvalida("La expresión está vacía o es demasiado larga.")
+    for a, b in SIMBOLOS.items():
+        texto = texto.replace(a, b)
+    texto = re.sub(r"\|([^|]+)\|", r"(abs(\1))", texto).replace("**", "^")
+    piezas = re.findall(r"\d+(?:\.\d+)?|[A-Za-z]+|[-+*/^()]|\S", texto)
+    salida, previa = [], None
+    for p in piezas:
+        if p[0].isalpha():
+            p = p.lower()
+            if p not in NOMBRES and p not in FUNCIONES:
+                raise ExpresionInvalida(f"No reconozco «{p}».")
+        elif not (p[0].isdigit() or p in "+-*/^()"):
+            raise ExpresionInvalida(f"No reconozco «{p}».")
+        cierra = previa is not None and (previa == ")" or previa[0].isdigit() or previa in NOMBRES)
+        if cierra and (p == "(" or p[0].isalnum()):
+            salida.append("*")  # multiplicación sin escribir: 3x, x cos(x)
+        salida.append(p)
+        previa = p
+    return "".join("**" if p == "^" else p for p in salida)
+
+
+def _construir(n):
+    if isinstance(n, ast.Constant) and type(n.value) in (int, float):
+        return sp.Rational(str(n.value))
+    if isinstance(n, ast.Name) and n.id in NOMBRES:
+        return NOMBRES[n.id]
+    if isinstance(n, ast.UnaryOp) and isinstance(n.op, (ast.UAdd, ast.USub)):
+        v = _construir(n.operand)
+        return -v if isinstance(n.op, ast.USub) else v
+    if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in FUNCIONES \
+            and len(n.args) == 1 and not n.keywords:
+        return FUNCIONES[n.func.id](_construir(n.args[0]))
+    if isinstance(n, ast.BinOp):
+        a, b = _construir(n.left), _construir(n.right)
+        if isinstance(n.op, ast.Add):
+            return a + b
+        if isinstance(n.op, ast.Sub):
+            return a - b
+        if isinstance(n.op, ast.Mult):
+            return a * b
+        if isinstance(n.op, ast.Div):
+            if b == 0:
+                raise ExpresionInvalida("Hay una división por cero.")
+            return a / b
+        if isinstance(n.op, ast.Pow):
+            if b.is_number and abs(b) > 20:
+                raise ExpresionInvalida("El exponente es demasiado grande.")
+            return a ** b
+    raise ExpresionInvalida("No pude leer la expresión.")
+
+
+def leer(texto):
+    try:
+        return _construir(ast.parse(_normalizar(texto), mode="eval").body)
+    except ExpresionInvalida:
+        raise
+    except Exception as error:
+        raise ExpresionInvalida("No pude leer la expresión.") from error
+
+
+def verificar(integrando, resultado):
+    """Devuelve si la derivada del resultado coincide con el integrando."""
+    try:
+        f, F = leer(integrando), leer(resultado)
+        k = NOMBRES["k"]
+        if f.has(k):
+            raise ExpresionInvalida("El integrando no puede tener la constante k.")
+        falta_k = not F.has(k)
+        d = sp.diff(F, x)
+        pares = []
+        for p in PUNTOS:
+            a, b = (complex(sp.N(g.subs({x: p, k: 1}))) for g in (d, f))
+            if all(abs(v) < 1e12 for v in (a, b)):  # descarta infinitos y NaN
+                pares.append((a, b))
+    except ExpresionInvalida as error:
+        return {"estado": "no_se_pudo_leer", "detalle": str(error)}
+    except Exception:
+        return {"estado": "no_se_pudo_comprobar"}
+    if len(pares) < 3:
+        return {"estado": "no_se_pudo_comprobar"}
+    if all(abs(a - b) <= 1e-8 * max(1, abs(b)) for a, b in pares):
+        return {"estado": "correcto", "falta_constante_k": falta_k}
+    r = {"estado": "incorrecto", "falta_constante_k": falta_k}
+    cocientes = [a / b for a, b in pares if abs(b) > 1e-9]
+    if len(cocientes) >= 3 and abs(cocientes[0]) > 1e-9 and all(
+            abs(c - cocientes[0]) < 1e-8 * max(1, abs(cocientes[0])) for c in cocientes):
+        r["pista_interna"] = "El error es solo un signo o coeficiente que multiplica todo el resultado."
+    return r
