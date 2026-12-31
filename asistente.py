@@ -5,6 +5,7 @@ from google import genai
 from google.genai import errors, types
 
 from analisis import MUESTRA
+from ejemplos import CATALOGO, DISPONIBLE, TODAVIA_NO, entregar, habilitado
 from verificador import comparar, con_signo_integral, fue_escrito, usa_sus_valores, verificar
 
 INSTRUCCIONES = Path(__file__).with_name("instrucciones.txt").read_text(encoding="utf-8") + """
@@ -56,6 +57,18 @@ HERRAMIENTA = types.Tool(function_declarations=[types.FunctionDeclaration(
 )])
 
 
+VERIFICADORES = ["verificar_resultado", "comparar_paso"]
+HERRAMIENTA_CON_EJEMPLOS = types.Tool(function_declarations=[*HERRAMIENTA.function_declarations, types.FunctionDeclaration(
+    name="entregar_ejemplo",
+    description="Le da al estudiante un PDF con un ejercicio parecido ya resuelto. Usar solo si lo pidió o aceptó el ofrecimiento.",
+    parameters_json_schema={
+        "type": "object",
+        "properties": {"codigo": {"type": "string", "enum": list(CATALOGO), "description": "El ejemplo más parecido a la integral del estudiante."}},
+        "required": ["codigo"],
+    },
+)])
+
+
 def ejecutar(nombre, datos, mensaje=None):
     """Hace la comprobación. Si se indica el mensaje, exige que lo comprobado sea lo que escribió el estudiante."""
     if nombre == "verificar_resultado":
@@ -95,9 +108,11 @@ def responder(cliente, modelo, razonamiento, historial):
     escrito = " ".join(p.text or "" for p in historial[-1].parts)
     if any(p.inline_data for c in historial[-3:-1] for p in c.parts):
         escrito = None  # está confirmando una foto: la fórmula no figura en su mensaje
+    ejemplos = habilitado(historial)
+    textos = [p.text for c in historial for p in c.parts if p.text and not p.thought]
     config = types.GenerateContentConfig(
-        system_instruction=INSTRUCCIONES + (REGLA_FOTO if con_foto else ""),
-        tools=None if con_foto else [HERRAMIENTA],  # sin verificador hasta que confirme la foto
+        system_instruction=INSTRUCCIONES + (REGLA_FOTO if con_foto else DISPONIBLE if ejemplos else TODAVIA_NO),
+        tools=None if con_foto else [HERRAMIENTA_CON_EJEMPLOS if ejemplos else HERRAMIENTA],  # sin verificador hasta que confirme la foto
         thinking_config=types.ThinkingConfig(thinking_level=razonamiento, include_thoughts=False),
         max_output_tokens=4000,
     )
@@ -105,7 +120,7 @@ def responder(cliente, modelo, razonamiento, historial):
     hubo_integral = any("∫" in (p.text or "") or "\\int" in (p.text or "") for c in historial for p in c.parts)
     obligar = bool(escrito) and not con_foto and hubo_integral and MUESTRA.search(escrito) and "x" in escrito.lower()
     for vuelta in range(4):
-        config.tool_config = types.ToolConfig(function_calling_config=types.FunctionCallingConfig(mode="ANY")) if obligar and vuelta == 0 else None
+        config.tool_config = types.ToolConfig(function_calling_config=types.FunctionCallingConfig(mode="ANY", allowed_function_names=VERIFICADORES)) if obligar and vuelta == 0 else None
         partes = []
         for trozo in cliente.models.generate_content_stream(model=modelo, contents=historial, config=config):
             contenido = trozo.candidates[0].content if trozo.candidates else None
@@ -122,7 +137,7 @@ def responder(cliente, modelo, razonamiento, historial):
         historial.append(types.Content(role="user", parts=[
             types.Part(function_response=types.FunctionResponse(
                 id=c.id, name=c.name,
-                response=ejecutar(c.name, c.args or {}, escrito)))
+                response=entregar((c.args or {}).get("codigo", ""), textos) if c.name == "entregar_ejemplo" and ejemplos else ejecutar(c.name, c.args or {}, escrito)))
             for c in llamadas]))
 
 

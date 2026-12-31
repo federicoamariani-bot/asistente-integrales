@@ -8,6 +8,7 @@ import streamlit as st
 from PIL import Image, ImageOps
 
 from asistente import crear_cliente, mensaje_usuario, responder_con_respaldo
+from ejemplos import CARPETA, entregado
 from formulas import en_grande, mensaje_asistente, mensaje_estudiante
 from registro import activo, comprobaciones, registrar
 from teclado import teclado
@@ -47,12 +48,15 @@ def explicar_error(error):
     return "No pude responder en este momento. Probá de nuevo en unos segundos."
 
 
-def mostrar(m):
+def mostrar(m, numero=0):
     with st.chat_message("user" if m["rol"] == "user" else "assistant"):
         if m.get("foto"):
             st.image(m["foto"], width=320)
         if m["texto"]:
             st.markdown(en_grande((mensaje_estudiante if m["rol"] == "user" else mensaje_asistente)(m["texto"])))
+        if m.get("ejemplo"):
+            st.download_button("📄 Descargar ejemplo resuelto (PDF)", (CARPETA / f"{m['ejemplo']}.pdf").read_bytes(), "ejemplo_resuelto.pdf",
+                               "application/pdf", key=f"ejemplo_{numero}", on_click="ignore")
         if m.get("segundos") and ajuste("MOSTRAR_TIEMPO", False):
             st.caption(f"{m['segundos']:.1f} segundos · {m['modelo']}")
 
@@ -85,9 +89,6 @@ if activo(REGISTRO) and not st.session_state.mensajes:
     st.caption("📝 Lo que se escribe acá se guarda, sin tu nombre ni tus fotos, para evaluar y mejorar el asistente. Si no estás de acuerdo, no lo uses.")
 
 contrasena = str(ajuste("CONTRASENA"))
-if len(contrasena) < 8:  # publicada, no funciona sin una contraseña de acceso
-    st.info("El asistente todavía no está configurado.")
-    st.stop()
 if contrasena and not st.session_state.get("entro"):
     with st.form("entrada"):
         escrita = st.text_input("Contraseña de acceso", type="password")
@@ -103,15 +104,15 @@ derecha.button("Nueva integral", on_click=reiniciar, use_container_width=True)
 
 clave = str(ajuste("GEMINI_API_KEY")).strip()
 if not clave:
-    st.info("El asistente todavía no está configurado.")
+    st.info("Falta la clave de Gemini. Copiala, abrí «1 - Poner mi clave.bat» y después actualizá esta página.")
     st.stop()
 
 if not st.session_state.mensajes:
     with st.chat_message("assistant"):
         st.markdown("¡Hola! Escribí tu integral o subí una foto y la pensamos juntos. ¿Con cuál querés empezar?")
         st.caption("Para escribir: x^2 es $x^2$, e^(3x) es $e^{3x}$, raiz(x) es $\\sqrt{x}$, (x+1)/2 es $\\frac{x+1}{2}$.")
-for m in st.session_state.mensajes:
-    mostrar(m)
+for numero, m in enumerate(st.session_state.mensajes):
+    mostrar(m, numero)
 quedan = (MAX_MENSAJES - len(st.session_state.mensajes)) // 2
 if 0 < quedan <= 5:
     st.info(f"En esta conversación {'te queda 1 mensaje' if quedan == 1 else f'te quedan {quedan} mensajes'}. Para otra integral, tocá «Nueva integral».")
@@ -158,10 +159,11 @@ if entrada:
                       error=f"{type(error).__name__} {getattr(error, 'code', '') or ''}".strip())
             terminar(explicar_error(error) + (f" Tu mensaje era: {nuevo['texto']}" if nuevo["texto"] else ""))
     segundos, modelo = time.time() - inicio, usado[0] if usado else ""
-    estados = comprobaciones(historial[len(st.session_state.historial) + 1:])
+    turno = historial[len(st.session_state.historial) + 1:]
+    estados, ejemplo = comprobaciones(turno), entregado(turno)
     registrar(REGISTRO, estados, st.session_state.mensajes, conversacion=st.session_state.conversacion, numero=len(st.session_state.mensajes) // 2 + 1,
-              foto=bool(foto), estudiante=nuevo["texto"], asistente=texto, segundos=round(segundos, 1), modelo=modelo)
+              foto=bool(foto), estudiante=nuevo["texto"], asistente=texto + (f" [Ejemplo en PDF: {ejemplo}]" if ejemplo else ""), segundos=round(segundos, 1), modelo=modelo)
     st.session_state.historial = historial
-    st.session_state.mensajes += [nuevo, {"rol": "model", "texto": texto, "segundos": segundos, "modelo": modelo,
+    st.session_state.mensajes += [nuevo, {"rol": "model", "texto": texto, "segundos": segundos, "modelo": modelo, "ejemplo": ejemplo,
                                          "resuelto": "correcto" in estados}]
     terminar()

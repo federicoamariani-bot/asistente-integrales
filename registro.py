@@ -16,7 +16,8 @@ def activo(url):
 
 def comprobaciones(contenidos):
     """Qué respondió el verificador durante el turno, por ejemplo: ["incorrecto"]."""
-    return [p.function_response.response.get("estado", "") for c in contenidos for p in c.parts if p.function_response]
+    return [p.function_response.response.get("estado", "") for c in contenidos for p in c.parts
+            if p.function_response and "estado" in p.function_response.response]
 
 
 def preparar(fila, estados, mensajes):
